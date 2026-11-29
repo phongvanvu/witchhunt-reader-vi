@@ -589,8 +589,9 @@ uint8_t epubProgressPercentByte(const Epub& epub, const int spineIndex, const in
   if (pageCount <= 0) {
     return 0;
   }
+  const int oneBasedPage = currentPage < 0 ? 0 : currentPage + 1;
   return ReaderUtils::fractionProgressPercentByte(
-      epub.calculateProgress(spineIndex, ProgressPpb::of(currentPage, pageCount)));
+      epub.calculateProgress(spineIndex, ProgressPpb::of(oneBasedPage, pageCount)));
 }
 
 int clampPercent(int percent) {
@@ -1327,6 +1328,7 @@ void EpubReaderActivity::loop() {
         }
       }
       writeReaderProgressCache(epub->getCachePath(), lastSpineIndex, lastPageIndex, lastPageCount, 100);
+      globalReadingSessionTracker().updateProgress(100);
       finishedBookSyncSpineIndex_ = lastSpineIndex;
       finishedBookSyncPage_ = lastPageIndex;
       finishedBookSyncPageCount_ = lastPageCount;
@@ -3419,7 +3421,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
         RenderLock lock(*this);
         if (epub && epub->getBookSize() > 0 && section && section->pageCount > 0) {
           bookProgress =
-              epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage, section->pageCount));
+              epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage + 1, section->pageCount));
         }
       }
       const int initialPercent = clampPercent(bookProgress.percentHalfUp());
@@ -3589,6 +3591,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
         } else {
           writeReaderProgressCache(epub->getCachePath(), lastSpineIndex, 0, 0, 100);
         }
+        globalReadingSessionTracker().updateProgress(100);
         finishedBookSyncSpineIndex_ = lastSpineIndex;
         finishedBookSyncPage_ = lastPageCount > 0 ? lastPageIndex : 0;
         finishedBookSyncPageCount_ = lastPageCount;
@@ -4960,6 +4963,7 @@ void EpubReaderActivity::renderFinishedBookPass(const int spineCount) {
   finishedBookActivityStarted_ = true;
   const int lastSpineIndex = std::max(0, spineCount - 1);
   writeReaderProgressCache(epub->getCachePath(), lastSpineIndex, 0, 0, 100);
+  globalReadingSessionTracker().updateProgress(100);
   finishedBookSyncSpineIndex_ = lastSpineIndex;
   finishedBookSyncPage_ = 0;
   finishedBookSyncPageCount_ = 0;
@@ -8946,7 +8950,7 @@ void EpubReaderActivity::openReaderMenu() {
     totalPages = section ? section->pageCount : 0;
     if (epub->getBookSize() > 0 && section && section->pageCount > 0) {
       bookProgress =
-          epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage, section->pageCount));
+          epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage + 1, section->pageCount));
     }
     isCurrentPageStarred = pageStarred();
   }

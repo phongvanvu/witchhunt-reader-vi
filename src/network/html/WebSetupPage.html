@@ -147,13 +147,25 @@
       show('retry', false);
       say(source === 'release' ? 'Downloading the web interface…' : 'Installing the web interface…');
       try {
-        const r = await fetch('/api/web/install?source=' + source, { method: 'POST' });
-        const j = await r.json();
-        if (!j.ok) return fail('Installing failed: ' + j.error + '.');
+        const opts = { method: 'POST' };
+        if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
+          opts.signal = AbortSignal.timeout(25000);
+        }
+        const r = await fetch('/api/web/install?source=' + source, opts);
+        const text = await r.text();
+        let j = null;
+        try { j = JSON.parse(text); } catch (_) {}
+        if (!j || !j.ok) {
+          const err = (j && j.error) ? j.error : ('HTTP ' + r.status);
+          return fail('Installing failed: ' + err + '.');
+        }
         say('The web interface is installed.');
         location.replace('/');
       } catch (e) {
-        fail('Installing failed: the device did not answer.');
+        const timedOut = e && e.name === 'TimeoutError';
+        fail(timedOut
+          ? 'Installing failed: downloading from GitHub timed out. Choose web-*.bin below or copy it to the SD card.'
+          : 'Installing failed: the device did not answer.');
       }
     }
 

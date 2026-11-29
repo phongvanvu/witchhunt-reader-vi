@@ -250,16 +250,25 @@ InstallError installFromRelease() {
                           "/" + web_bundle::ASSET_NAME;
   LOG_INF("WEB", "downloading the web interface: %s", url.c_str());
   Storage.mkdir("/.crosspoint");
+  HalSystem::feedWatchdog();
+  int httpStatus = 0;
   // Unverified TLS on purpose: the bytes are checked against the SHA-256 built
   // into this firmware, which authenticates them more strictly than a
   // certificate chain would, and skipping the chain verify keeps the handshake
-  // cheap on a web-session heap.
+  // cheap on a web-session heap. Bound the request to 15s and keep the loop task
+  // watchdog fed so handleWebInstall() answers the browser rather than stalling.
+  const auto progress = [](unsigned int, unsigned int) {
+    HalSystem::feedWatchdog();
+    return true;
+  };
   const HttpDownloader::DownloadError result =
-      HttpDownloader::downloadToFile(url, DOWNLOAD_PATH, nullptr, "", "", HttpDownloader::TlsPolicy::Unverified);
+      HttpDownloader::downloadToFile(url, DOWNLOAD_PATH, progress, "", "", HttpDownloader::TlsPolicy::Unverified, {}, {},
+                                     &httpStatus, 15000);
+  HalSystem::feedWatchdog();
   if (result != HttpDownloader::OK) {
-    LOG_ERR("WEB", "web interface download failed (%d)", static_cast<int>(result));
+    LOG_ERR("WEB", "web interface download failed (%d, http=%d)", static_cast<int>(result), httpStatus);
     Storage.remove(DOWNLOAD_PATH);
-    return InstallError::Download;
+    return httpStatus == 404 ? InstallError::ReleaseNotFound : InstallError::Download;
   }
   const InstallError err = installFromFile(DOWNLOAD_PATH);
   Storage.remove(DOWNLOAD_PATH);
@@ -281,6 +290,8 @@ const char* errorText(const InstallError error) {
       return "ok";
     case InstallError::NoRelease:
       return "this build has no release to download from";
+    case InstallError::ReleaseNotFound:
+      return "the release bundle was not found on GitHub (404)";
     case InstallError::Download:
       return "the download from GitHub failed";
     case InstallError::NotFound:

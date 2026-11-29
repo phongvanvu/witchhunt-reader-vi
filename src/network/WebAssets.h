@@ -35,11 +35,12 @@ enum class State : uint8_t {
 
 enum class InstallError : uint8_t {
   None,
-  NoRelease,    // this build is not published, so there is nothing to download
-  Download,     // the release asset could not be fetched
-  NotFound,     // no bundle file on the card
-  WrongBundle,  // the file's size or hash is not this build's bundle
-  CardError,    // reading or writing the card failed
+  NoRelease,        // this build is not published, so there is nothing to download
+  ReleaseNotFound,  // GitHub answered 404 for this release's web bundle
+  Download,         // the release asset could not be fetched
+  NotFound,         // no bundle file on the card
+  WrongBundle,      // the file's size or hash is not this build's bundle
+  CardError,        // reading or writing the card failed
   OutOfMemory,
 };
 

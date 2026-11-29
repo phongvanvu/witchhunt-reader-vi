@@ -247,3 +247,21 @@ TEST(PrintfDouble, PrintsBackItsDigits) {
   EXPECT_EQ(printfDouble(7), 7.0);
   EXPECT_EQ(printfDouble(0), 0.0);
 }
+
+// Finishing the final page (1-based `page + 1` of `pageCount`) of a multi-spine short story
+// must reach 100%, matching the reader status bar instead of stopping at ~98% from 0-based `page`.
+TEST(ProgressPpb, LastPageOfFinalSpineReachesHundredPercent) {
+  constexpr uint32_t kFrontMatterBytes = 9200;
+  constexpr uint32_t kStoryBytes = 800;
+  constexpr uint32_t kBookBytes = kFrontMatterBytes + kStoryBytes;
+  constexpr int kPages = 4;
+
+  // 0-based page 3 of 4 in the final 8% spine previously left progress at 98%.
+  const ProgressPpb zeroBased = ProgressPpb::across(kFrontMatterBytes, kStoryBytes, kBookBytes, ProgressPpb::of(3, kPages));
+  EXPECT_EQ(zeroBased.percentHalfUp(), 98);
+
+  // 1-based page 4 of 4 reaches 100% across both half-up (progress.bin) and half-even (status bar).
+  const ProgressPpb oneBased = ProgressPpb::across(kFrontMatterBytes, kStoryBytes, kBookBytes, ProgressPpb::of(4, kPages));
+  EXPECT_EQ(oneBased.percentHalfUp(), 100);
+  EXPECT_EQ(oneBased.percentHalfEven(), 100);
+}

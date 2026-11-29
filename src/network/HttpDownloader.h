@@ -152,7 +152,7 @@ class HttpDownloader {
                                       const std::string& password = "",
                                       TlsPolicy tls = TlsPolicy::VerifiedThenUnverified,
                                       const RedirectFilter& redirectAllowed = {}, const Headers& headers = {},
-                                      int* httpStatus = nullptr);
+                                      int* httpStatus = nullptr, uint32_t timeoutMs = 0);
 
   /**
    * One request with any method, for the plugin relay: `headers` and `body` go out with it, the

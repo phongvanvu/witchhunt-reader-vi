@@ -71,11 +71,12 @@ bool isAuthRefusal(int status) { return status == 401 || status == 403; }
 // heap stats and ensures the wall clock is set so TLS cert-date validation
 // can succeed. Shared by both TLS backends. Returns false when https was requested and the
 // clock could not be established — the caller then permits date errors alone.
-void logPreCallContext(const std::string& url) {
+void logPreCallContext(const std::string& url, const HttpDownloader::TlsPolicy tls) {
   LOG_DBG("HTTP", "Heap free: %u, largest block: %u", esp_get_free_heap_size(),
           heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT));
-  if (url.compare(0, 8, "https://") == 0) {
-    // Its verdict is not needed here: waiveCertificateDates() asks the clock after it.
+  if (url.compare(0, 8, "https://") == 0 && tls != HttpDownloader::TlsPolicy::Unverified) {
+    // Unverified callers skip certificate verification completely, so don't stall on SNTP.
+    // Verified callers still ask HalClock so date checks have a plausible wall time.
     ensureClockForTls();
   }
 }
@@ -128,9 +129,10 @@ size_t largestFreeBlock() { return heap_caps_get_largest_free_block(MALLOC_CAP_D
 HttpDownloader::DownloadError runGetSecure(const std::string& url, const std::string& username,
                                            const std::string& password, Sink& sink, HttpDownloader::TlsPolicy tls,
                                            const HttpDownloader::RedirectFilter& redirectAllowed,
-                                           const HttpDownloader::Headers& headers, int* httpStatus) {
+                                           const HttpDownloader::Headers& headers, int* httpStatus,
+                                           const uint32_t timeoutMs) {
   const WifiPowerSaveGuard psGuard;
-  logPreCallContext(url);
+  logPreCallContext(url, tls);
   const unsigned long startMs = millis();
   LOG_DBG("HTTP", "Phase start @%lums heap=%u largest=%u", millis() - startMs, esp_get_free_heap_size(),
           heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT));
@@ -144,7 +146,7 @@ HttpDownloader::DownloadError runGetSecure(const std::string& url, const std::st
   http.setAllowInsecureFallback(plan.fallbackOnVerifyError);
   http.setUnverifiableHosts(&g_unverifiableHosts);
   http.setAllowCertificateDateErrors(waiveCertificateDates(url, plan));
-  http.setTimeout(HTTP_TIMEOUT_MS);
+  http.setTimeout(timeoutMs > 0 ? timeoutMs : HTTP_TIMEOUT_MS);
   http.setUserAgent("WitchReader-ESP32-" CROSSPOINT_VERSION);
   if (!username.empty() && !password.empty()) {
     http.setBasicAuth(username, password);
@@ -199,8 +201,9 @@ HttpDownloader::DownloadError runGetSecure(const std::string& url, const std::st
 HttpDownloader::DownloadError runGetDispatch(const std::string& url, const std::string& username,
                                              const std::string& password, Sink& sink, HttpDownloader::TlsPolicy tls,
                                              const HttpDownloader::RedirectFilter& redirectAllowed = {},
-                                             const HttpDownloader::Headers& headers = {}, int* httpStatus = nullptr) {
-  return runGetSecure(url, username, password, sink, tls, redirectAllowed, headers, httpStatus);
+                                             const HttpDownloader::Headers& headers = {}, int* httpStatus = nullptr,
+                                             const uint32_t timeoutMs = 0) {
+  return runGetSecure(url, username, password, sink, tls, redirectAllowed, headers, httpStatus, timeoutMs);
 }
 }  // namespace
 
@@ -235,7 +238,7 @@ HttpDownloader::DownloadError runGetSecureOnSession(HttpDownloader::Session& ses
   auto* impl = session.impl();
   // Evaluated on every call, not just when the session is created: a session opened before the
   // clock was set must not keep that verdict for the rest of its life (nor the reverse).
-  logPreCallContext(url);
+  logPreCallContext(url, tls);
   if (!impl->http) {
     impl->http = std::make_unique<crosspoint::SecureHttpClient>();
     impl->http->setTimeout(HTTP_TIMEOUT_MS);
@@ -393,7 +396,8 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
                                                              ProgressCallback progress, const std::string& username,
                                                              const std::string& password, TlsPolicy tls,
                                                              const RedirectFilter& redirectAllowed,
-                                                             const Headers& headers, int* httpStatus) {
+                                                             const Headers& headers, int* httpStatus,
+                                                             const uint32_t timeoutMs) {
   LOG_DBG("HTTP", "Downloading: %s", url.c_str());
   LOG_DBG("HTTP", "Destination: %s", destPath.c_str());
   if (httpStatus) *httpStatus = 0;
@@ -414,7 +418,8 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
     return Storage.openFileForWrite("HTTP", partPath.c_str(), file);
   };
 
-  const DownloadError result = runGetDispatch(url, username, password, sink, tls, redirectAllowed, headers, httpStatus);
+  const DownloadError result =
+      runGetDispatch(url, username, password, sink, tls, redirectAllowed, headers, httpStatus, timeoutMs);
   return finishFileDownload(result, destPath, file, sink.downloaded);
 }
 
@@ -422,7 +427,7 @@ int HttpDownloader::request(const char* method, const std::string& url, const He
                             const std::string_view body, const HeaderCallback& onHeader, const ResponseCallback& onData,
                             const TlsPolicy tls) {
   const WifiPowerSaveGuard psGuard;
-  logPreCallContext(url);
+  logPreCallContext(url, tls);
   crosspoint::SecureHttpClient http;
   // A body or a write is a credential as much as a header: a password grant sends its secret in the body.
   const crosspoint::TlsPlan plan =
